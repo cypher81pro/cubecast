@@ -1,0 +1,41 @@
+name: Rankingi WCA
+
+# Raz dziennie pobiera oficjalny eksport wyników WCA i przygotowuje małe tabele rankingów
+# (świat, kontynenty, Polska) w gałęzi „ranks”. Aplikacja pobiera je stamtąd.
+on:
+  schedule:
+    - cron: "23 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  ranks:
+    runs-on: ubuntu-latest
+    env:
+      # Kraje z osobnym rankingiem krajowym (kody ISO, po przecinku), np. PL,DE
+      COUNTRIES: PL
+    steps:
+      - name: Pobierz kod
+        uses: actions/checkout@v4
+
+      - name: Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Pobierz eksport WCA i zbuduj rankingi
+        run: |
+          curl -sS -L --fail -o wca.zip "https://www.worldcubeassociation.org/export/results/v2/tsv"
+          ls -lh wca.zip
+          python3 tools/build_ranks.py wca.zip out "$COUNTRIES"
+
+      - name: Zapisz w gałęzi ranks
+        run: |
+          cd out
+          git init -q
+          git checkout -q -b ranks
+          git add .
+          git -c user.name="cubecast-bot" -c user.email="cubecast-bot@users.noreply.github.com" commit -q -m "Rankingi WCA $(date -u +%F)"
+          git push -f -q "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" ranks
