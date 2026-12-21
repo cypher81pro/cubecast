@@ -133,30 +133,57 @@ fun SummaryScreen(vm: CalcViewModel) {
             }
         }
 
-        // Które ułożenie idzie najgorzej
+        // Który to wynik ułożenia: każde dzisiejsze ułożenie na tle jego ułożeń z tej samej pozycji
         val h = history
-        if (h != null && h.fullRounds.size >= 3) {
+        val attempts by vm.attempts.collectAsStateWithLifecycle()
+        if (h != null && h.fullRounds.isNotEmpty()) {
             Column(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(C.Card).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text("Które ułożenie w rundzie idzie mu najgorzej?", color = C.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                val shares = h.worstShare
-                val maxIdx = shares.indices.maxByOrNull { shares[it] } ?: 0
-                val maxV = shares.maxOrNull()?.coerceAtLeast(0.01) ?: 1.0
-                Row(Modifier.fillMaxWidth().height(110.dp).padding(horizontal = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Bottom) {
-                    shares.forEachIndexed { i, s ->
+                Text("Który to wynik ułożenia?", color = C.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                val vals = attempts.map { it.value }
+                val ok = vals.filterNotNull().filter { it != DNF }
+                val lo = ok.minOrNull() ?: 0
+                val hi = ok.maxOrNull() ?: 1
+                Row(Modifier.fillMaxWidth().height(150.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Bottom) {
+                    vals.forEachIndexed { i, v ->
+                        val rank = v?.let { h.positionRank(i, it) }
+                        val top3 = rank != null && v != DNF && rank.first <= 3
+                        val barColor = when {
+                            v == DNF -> C.Red
+                            top3 -> C.Green
+                            else -> Color(0xFF2A3442)
+                        }
+                        val frac = when {
+                            v == null -> 0.05f
+                            v == DNF -> 0.68f
+                            hi == lo -> 0.5f
+                            else -> (0.22 + 0.44 * (v - lo).toDouble() / (hi - lo)).toFloat()
+                        }
                         Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
-                            Text(pct(s), color = if (i == maxIdx) C.Red else C.Muted, fontSize = 11.sp)
-                            Box(
-                                Modifier.fillMaxWidth().fillMaxHeight((0.08 + 0.7 * s / maxV).toFloat())
-                                    .clip(RoundedCornerShape(6.dp)).background(if (i == maxIdx) C.Red else Color(0xFF2A3442)),
+                            Text(
+                                rank?.let { "${it.first}/${it.second}" } ?: "-",
+                                color = if (top3) C.Green else C.Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, style = Num, maxLines = 1,
                             )
-                            Text("${i + 1}.", color = if (i == maxIdx) C.Red else C.Muted, fontSize = 12.sp)
+                            Box(
+                                Modifier.fillMaxWidth().fillMaxHeight(frac).clip(RoundedCornerShape(6.dp)).background(barColor),
+                                contentAlignment = Alignment.TopCenter,
+                            ) {
+                                Text(
+                                    Times.format(v), color = if (top3) C.AccentInk else C.Text, fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold, style = Num, maxLines = 1, modifier = Modifier.padding(top = 4.dp),
+                                )
+                            }
+                            Text("${i + 1}.", color = C.Muted, fontSize = 12.sp)
                         }
                     }
                 }
-                Text("Jak często dane ułożenie było najwolniejsze w rundzie – z ${h.fullRounds.size} jego rund na zawodach WCA.", color = C.Muted2, fontSize = 12.sp)
+                Text(
+                    "Nad słupkiem: miejsce tego ułożenia wśród wszystkich jego oficjalnych ułożeń z tej samej pozycji " +
+                        "(1 = najlepsze w historii). Zielone = top 3.",
+                    color = C.Muted2, fontSize = 12.sp,
+                )
             }
         }
 

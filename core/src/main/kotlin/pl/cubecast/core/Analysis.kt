@@ -131,6 +131,21 @@ class History(val event: EventDef, allRounds: List<RoundResult>) {
         pressureAdj = if (presCnt > 0) shrink((presSum / presCnt) / allMean, presCnt, 15.0) else 1.0
     }
 
+    /**
+     * Miejsce wyniku [value] na pozycji [position] (0 = 1. ułożenie) wśród wszystkich jego
+     * oficjalnych ułożeń z tej samej pozycji, razem z dzisiejszym. Zwraca (miejsce, liczba).
+     * DNF liczy się jako najgorszy; rundy przerwane cutoffem wchodzą tylko na swoich pozycjach.
+     */
+    fun positionRank(position: Int, value: Int): Pair<Int, Int> {
+        val hist = rounds.mapNotNull { it.attempts.getOrNull(position) }
+        val better = hist.count { it < value }
+        return (better + 1) to (hist.size + 1)
+    }
+
+    /** Średnie z ostatnich [max] oficjalnych rund (bez DNF), od najstarszej. */
+    fun recentAverages(max: Int = 5): List<Int> =
+        fullRounds.mapNotNull { it.average }.filter { it != DNF }.takeLast(max)
+
     /** Jaki odsetek jego dotychczasowych średnich jest gorszy od [avg]. */
     fun betterThanShare(avg: Int): Double? {
         val past = fullRounds.mapNotNull { it.average }.filter { it != DNF }

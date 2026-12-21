@@ -1,6 +1,17 @@
 package pl.cubecast.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import pl.cubecast.core.DNF
+import pl.cubecast.core.History
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -149,12 +160,23 @@ fun CalculatorScreen(vm: CalcViewModel) {
             }
         }
 
-        StatsCard(ev, r, chance, vm.history.collectAsStateWithLifecycle().value?.hasData == true) { vm.screen.value = Screen.SUMMARY }
+        val history by vm.history.collectAsStateWithLifecycle()
+        val editing by vm.editing.collectAsStateWithLifecycle()
+        StatsCard(ev, r, chance, history)
 
         // Klawiatura zajmuje całe pozostałe miejsce – przyciski dopasowują wysokość do ekranu.
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
-            val keyH = min(54.dp, (maxHeight - 18.dp) / 4).coerceAtLeast(30.dp)
-            Keypad(onDigit = vm::digit, onBack = vm::backspace, onOk = vm::ok, keyHeight = keyH)
+            if (r.complete && !editing) {
+                // Komplet wyników: klawiatura niepotrzebna – w jej miejscu przycisk podsumowania.
+                Box(
+                    Modifier.fillMaxWidth().height(min(64.dp, maxHeight)).clip(RoundedCornerShape(16.dp)).background(C.Accent)
+                        .clickable { vm.screen.value = Screen.SUMMARY },
+                    contentAlignment = Alignment.Center,
+                ) { Text("Podsumowanie rundy", color = C.AccentInk, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+            } else {
+                val keyH = min(54.dp, (maxHeight - 18.dp) / 4).coerceAtLeast(30.dp)
+                Keypad(onDigit = vm::digit, onBack = vm::backspace, onOk = vm::ok, keyHeight = keyH)
+            }
         }
     }
 
@@ -272,23 +294,64 @@ private fun SmallButton(
     }
 }
 
+/** Karta średnich – ta sama wysokość w trakcie i po rundzie. */
 @Composable
-private fun StatsCard(ev: EventDef, r: RoundView, chance: Chance?, hasHistory: Boolean, onSummary: () -> Unit) {
+private fun StatsCard(ev: EventDef, r: RoundView, chance: Chance?, history: History?) {
     val sure = !r.complete && r.needed == Needed.Guaranteed
+    val mainFinal = if (ev.singleRanked) r.finalSingle?.takeIf { it != DNF } else r.finalAverage?.takeIf { it != DNF }
+    val pbBefore = if (ev.singleRanked) r.pbSingle else r.pbAverage
+    val newPr = r.complete && mainFinal != null && (pbBefore == null || mainFinal < pbBefore)
+    val glow = sure || newPr
     val shape = RoundedCornerShape(18.dp)
     Column(
-        Modifier.fillMaxWidth()
-            .then(if (sure) Modifier.shadow(16.dp, shape, ambientColor = C.Green, spotColor = C.Green) else Modifier)
-            .clip(shape).background(if (sure) C.GreenBg else C.Card)
-            .then(if (sure) Modifier.border(1.dp, C.Green, shape) else Modifier)
+        Modifier.fillMaxWidth().height(172.dp)
+            .then(if (glow) Modifier.shadow(16.dp, shape, ambientColor = C.Green, spotColor = C.Green) else Modifier)
+            .clip(shape).background(if (glow) C.GreenBg else C.Card)
+            .then(if (glow) Modifier.border(1.dp, C.Green, shape) else Modifier)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        // Trzy liczby u góry
         Row {
-            Stat(if (r.complete) "Średnia" else "Średnia teraz", Times.format(r.current), C.Text, Modifier.weight(1f))
-            Stat("BPA", Times.format(r.bpa), C.Green, Modifier.weight(1f))
-            Stat("WPA", Times.format(r.wpa), C.Red, Modifier.weight(1f))
+            when {
+                r.complete -> {
+                    Stat("Średnia", Times.format(r.finalAverage), if (newPr && !ev.singleRanked) C.Green else C.Text, Modifier.weight(1f))
+                    Stat("Najlepsze", Times.format(r.finalSingle), if (RoundCalc.isNewSingle(r.finalSingle, r.pbSingle)) C.Green else C.Text, Modifier.weight(1f))
+                    Stat(if (ev.singleRanked) "PR single" else "PR WCA", Times.format(pbBefore), C.Muted, Modifier.weight(1f))
+                }
+                r.bpa != null -> {
+                    Stat("Średnia teraz", Times.format(r.current), C.Text, Modifier.weight(1f))
+                    Stat("BPA", Times.format(r.bpa), C.Green, Modifier.weight(1f))
+                    if (r.wpa != null) Stat("WPA", Times.format(r.wpa), C.Red, Modifier.weight(1f))
+                    else Stat("Cel", Times.format(r.target), C.Muted, Modifier.weight(1f))
+                }
+                else -> {
+                    Stat("Średnia teraz", Times.format(r.current), C.Text, Modifier.weight(1f))
+                    Stat("Najlepsze", Times.format(r.entered.minOrNull()), C.Text, Modifier.weight(1f))
+                    Stat("Cel", Times.format(r.target), C.Muted, Modifier.weight(1f))
+                }
+            }
         }
+
+        if (r.complete) {
+            Text(
+                when {
+                    newPr && ev.singleRanked -> "GRATULACJE – NOWY PR SINGLE"
+                    newPr -> "GRATULACJE – NOWY PR W ŚREDNIEJ"
+                    r.targetIsCustom && r.target != null && r.finalAverage != null && r.finalAverage < r.target -> "Cel osiągnięty!"
+                    else -> "Runda zakończona · ostatnie oficjalne średnie"
+                },
+                color = if (newPr) C.Green else C.Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+            )
+            val recent = history?.recentAverages(5) ?: emptyList()
+            if (recent.size >= 2 || (recent.isNotEmpty() && r.finalAverage != null)) {
+                AverageTrend(recent, r.finalAverage?.takeIf { it != DNF }, Modifier.fillMaxWidth().weight(1f))
+            } else {
+                Text("Za mało oficjalnych rund do wykresu", color = C.Muted2, fontSize = 11.sp)
+            }
+            return@Column
+        }
+
         val line = when (val n = r.needed) {
             null -> if (r.target == null) "Brak oficjalnej średniej – ustaw własny cel" else null
             Needed.Guaranteed -> "PR średniej już pewny – wynik będzie najlepszy!"
@@ -296,19 +359,12 @@ private fun StatsCard(ev: EventDef, r: RoundView, chance: Chance?, hasHistory: B
             is Needed.Below -> if (n.remaining == 1) "Na PR: w ostatnim ułożeniu poniżej ${Times.format(n.below)}"
             else "Na PR: średnio poniżej ${Times.format(n.below)} (${n.remaining} ułoż.)"
         }
-        if (line != null && !r.complete) {
+        if (line != null) {
             Text(line, color = when (r.needed) {
                 Needed.Guaranteed -> C.Green
                 Needed.Impossible -> C.Muted
                 else -> C.Accent
             }, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, style = Num, maxLines = 1)
-        }
-        if (r.complete) {
-            Box(
-                Modifier.fillMaxWidth().height(44.dp).clip(Rounded12).background(C.Accent).clickable(onClick = onSummary),
-                contentAlignment = Alignment.Center,
-            ) { Text("Podsumowanie rundy", color = C.AccentInk, fontWeight = FontWeight.Bold) }
-            return@Column
         }
         when {
             chance != null -> {
@@ -331,7 +387,48 @@ private fun StatsCard(ev: EventDef, r: RoundView, chance: Chance?, hasHistory: B
                 if (extra.isNotEmpty()) Text(extra, color = C.Muted2, fontSize = 11.sp, style = Num, maxLines = 1)
                 chance.note?.let { Text(it, color = C.Muted2, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
-            !hasHistory -> Text("Za mało ułożeń z zawodów do prognozy", color = C.Muted2, fontSize = 11.sp)
+            history?.hasData != true -> Text("Za mało ułożeń z zawodów do prognozy", color = C.Muted2, fontSize = 11.sp)
+        }
+    }
+}
+
+/** Wygładzony wykres średnich z ostatnich oficjalnych rund + dzisiejsza (wyróżniona). */
+@Composable
+private fun AverageTrend(recent: List<Int>, today: Int?, modifier: Modifier) {
+    val measurer = rememberTextMeasurer()
+    val label = TextStyle(color = C.Muted, fontSize = 10.sp, fontFeatureSettings = "tnum")
+    val labelToday = TextStyle(color = C.Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum")
+    Canvas(modifier) {
+        val values = recent + listOfNotNull(today)
+        if (values.size < 2) return@Canvas
+        val top = 16.dp.toPx()
+        val bottom = size.height - 4.dp.toPx()
+        val left = 18.dp.toPx()
+        val right = size.width - 18.dp.toPx()
+        val lo = values.min().toFloat()
+        val hi = values.max().toFloat()
+        val span = (hi - lo).coerceAtLeast(1f)
+        // szybszy czas = wyżej
+        fun y(v: Int) = top + (v - lo) / span * (bottom - top)
+        fun x(i: Int) = left + (right - left) * i / (values.size - 1)
+        val pts = values.mapIndexed { i, v -> Offset(x(i), y(v)) }
+        val path = Path().apply {
+            moveTo(pts[0].x, pts[0].y)
+            for (i in 1 until pts.size) {
+                val p0 = pts[i - 1]; val p1 = pts[i]
+                val cx = (p0.x + p1.x) / 2
+                cubicTo(cx, p0.y, cx, p1.y, p1.x, p1.y)
+            }
+        }
+        drawPath(path, C.Muted.copy(alpha = 0.7f), style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round))
+        pts.forEachIndexed { i, p ->
+            val isToday = today != null && i == pts.lastIndex
+            drawCircle(if (isToday) C.Accent else C.Muted, if (isToday) 5.dp.toPx() else 3.5.dp.toPx(), p)
+            val text = (if (isToday) "dziś " else "") + Times.format(values[i])
+            val layout = measurer.measure(AnnotatedString(text), if (isToday) labelToday else label)
+            val tx = (p.x - layout.size.width / 2f).coerceIn(0f, size.width - layout.size.width)
+            val ty = (p.y - layout.size.height - 4.dp.toPx()).coerceAtLeast(0f)
+            drawText(layout, topLeft = Offset(tx, ty))
         }
     }
 }

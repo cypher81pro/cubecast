@@ -22,6 +22,9 @@ fun main(args: Array<String>) {
     val four = listOf(987, 1035, 861, 952)
     val (bpa, wpa) = RoundCalc.bpaWpa(four, 5, AvgType.AO5)!!
     check(bpa == 933 && wpa == 991, "bpa $bpa wpa $wpa")
+    check(RoundCalc.current(four, 5, AvgType.AO5) == 970, "current after 4 = middle two ${RoundCalc.current(four, 5, AvgType.AO5)}")
+    check(RoundCalc.bpaWpa(listOf(987, 1035, 861), 5, AvgType.AO5) == null, "no bpa before 4")
+    check(RoundCalc.bpaWpa(listOf(12000, 11000), 3, AvgType.MO3)!!.second == null, "mo3 only bpa")
     // Potrzeba < 9.05 na PB 9.48
     val need = RoundCalc.neededForAverage(four, 5, AvgType.AO5, 948)
     check(need == Needed.Below(904, 1), "need $need")
@@ -52,6 +55,9 @@ fun main(args: Array<String>) {
     check(h.hasData, "hasData")
     check(h.worstShare[4] > 0.8, "worst share ${h.worstShare.toList()}")
     check(h.positionFactor[4] > 1.08, "pos factor ${h.positionFactor.toList()}")
+    val (rk, tot) = h.positionRank(0, 850)
+    check(rk == 1 && tot == 61, "position rank $rk/$tot")
+    check(h.recentAverages().size == 5, "recent avgs")
     val t0 = System.currentTimeMillis()
     val ch = h.simulate(listOf(950, 960, 940, 955), targetAvg = 960, pbSingle = 900)!!
     println("Symulacja: PB średniej ${(ch.pbAverage!! * 100).toInt()}%, PB single ${(ch.pbSingle!! * 100).toInt()}%, oczekiwana ${Times.format(ch.expectedAverage)}, nota: ${ch.note} (${System.currentTimeMillis() - t0} ms)")

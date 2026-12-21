@@ -76,6 +76,10 @@ class CalcViewModel(app: Application) : AndroidViewModel(app) {
     private val _buffer = MutableStateFlow("")
     val buffer: StateFlow<String> = _buffer
 
+    /** Po wpisaniu kompletu: true, gdy użytkownik poprawia któreś pole (wtedy wraca klawiatura). */
+    private val _editing = MutableStateFlow(false)
+    val editing: StateFlow<Boolean> = _editing
+
     private val _useCustom = MutableStateFlow(false)
     val useCustom: StateFlow<Boolean> = _useCustom
     private val _custom = MutableStateFlow<Int?>(null)
@@ -216,6 +220,7 @@ class CalcViewModel(app: Application) : AndroidViewModel(app) {
         _attempts.value = att
         _cursor.value = att.indexOfFirst { it.isEmpty }.let { if (it < 0) 0 else it }
         _buffer.value = ""
+        _editing.value = false
         _useCustom.value = repo.useCustomTarget(id, ev.id)
         _custom.value = repo.customTarget(id, ev.id)
     }
@@ -273,6 +278,7 @@ class CalcViewModel(app: Application) : AndroidViewModel(app) {
         if (i != _cursor.value) commitBuffer()
         _cursor.value = i
         _buffer.value = ""
+        if (_attempts.value.none { it.isEmpty }) _editing.value = true
     }
 
     fun digit(d: Char) {
@@ -298,7 +304,7 @@ class CalcViewModel(app: Application) : AndroidViewModel(app) {
         val att = _attempts.value
         val next = (1..att.size).map { (_cursor.value + it) % att.size }.firstOrNull { att[it].isEmpty }
         if (next != null) _cursor.value = next
-        else if (att.all { !it.isEmpty }) screen.value = Screen.SUMMARY
+        _editing.value = false
     }
 
     fun addPlus2(i: Int) {
@@ -318,6 +324,7 @@ class CalcViewModel(app: Application) : AndroidViewModel(app) {
         setAttempts(List(n) { Attempt() })
         _cursor.value = 0
         _buffer.value = ""
+        _editing.value = false
         screen.value = Screen.CALC
     }
 

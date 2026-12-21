@@ -47,28 +47,33 @@ object RoundCalc {
     fun project(entered: List<Int>, n: Int, type: AvgType, fill: Int): Int =
         average(entered + List(n - entered.size) { fill }, type)
 
-    /** Bieżąca średnia: komplet = oficjalna średnia; w trakcie = średnia z wpisanych (bez DNF). */
+    /**
+     * Bieżąca średnia. Komplet = oficjalna średnia. W Ao5 po 4 ułożeniach: średnia z 2 środkowych
+     * (bez najlepszego i najgorszego). Wcześniej: zwykła średnia z wpisanych (bez DNF).
+     */
     fun current(entered: List<Int>, n: Int, type: AvgType): Int? {
         if (entered.isEmpty()) return null
         if (entered.size == n) return average(entered, type)
+        if (type == AvgType.AO5 && entered.size == 4) {
+            val s = entered.sorted()
+            val mid = s.subList(1, 3)
+            return if (mid.any { it == DNF }) DNF else roundAvg(mid.sum() / 2.0)
+        }
         val ok = entered.filter { it != DNF }
         return if (ok.isEmpty()) DNF else roundAvg(ok.average())
     }
 
     /**
-     * BPA – najlepsza możliwa średnia, WPA – najgorsza możliwa.
-     * Po przedostatnim ułożeniu Ao5 dokładnie jak w WCA (ostatnie lepsze od wszystkich / DNF).
-     * Wcześniej szacunek: pozostałe ułożenia równe najlepszemu / najgorszemu dotychczas w tej rundzie.
+     * BPA i WPA – tylko przed ostatnim ułożeniem: w Ao5 po 4 (ostatnie lepsze od wszystkich / DNF),
+     * w Mo3 po 2 samo BPA (WPA zawsze byłoby DNF). Wcześniej nic – żeby nie mylić.
      */
-    fun bpaWpa(entered: List<Int>, n: Int, type: AvgType): Pair<Int, Int>? {
-        val k = entered.size
-        if (k == 0 || k >= n) return null
-        if (type == AvgType.AO5 && k == n - 1) {
-            return project(entered, n, type, 1) to project(entered, n, type, DNF)
+    fun bpaWpa(entered: List<Int>, n: Int, type: AvgType): Pair<Int, Int?>? {
+        if (entered.size != n - 1) return null
+        val bpa = project(entered, n, type, 1)
+        return when (type) {
+            AvgType.AO5 -> bpa to project(entered, n, type, DNF)
+            AvgType.MO3 -> bpa to null
         }
-        val best = entered.minOrNull() ?: return null
-        val worst = entered.maxOrNull() ?: return null
-        return project(entered, n, type, best) to project(entered, n, type, worst)
     }
 
     /** Ile trzeba (średnio, w każdym z pozostałych ułożeń), żeby średnia była lepsza niż [target]. */
