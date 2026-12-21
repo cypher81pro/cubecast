@@ -259,44 +259,58 @@ class CalcViewModel(app: Application) : AndroidViewModel(app) {
         setAttempts(list)
     }
 
+    /**
+     * Wpisywane cyfry trzymamy osobno (bufor). Do obliczeń trafiają dopiero po zatwierdzeniu
+     * (OK, przejście do innego pola, +2 lub DNF) – nic się nie przelicza w trakcie pisania.
+     */
+    private fun commitBuffer() {
+        val v = Times.parseDigits(_buffer.value)
+        if (v != null) edit(_cursor.value) { it.copy(raw = v, dnf = false) }
+        _buffer.value = ""
+    }
+
     fun tapRow(i: Int) {
+        if (i != _cursor.value) commitBuffer()
         _cursor.value = i
         _buffer.value = ""
     }
 
     fun digit(d: Char) {
-        val b = (_buffer.value + d).trimStart('0').take(7)
-        _buffer.value = b
-        val v = Times.parseDigits(b)
-        edit(_cursor.value) { it.copy(raw = v, dnf = false) }
+        _buffer.value = (_buffer.value + d).trimStart('0').take(7)
     }
 
+    /** Kasuje ostatnią cyfrę; gdy nic nie jest wpisywane – kasuje wynik w zaznaczonym polu. */
     fun backspace() {
         val b = _buffer.value
-        if (b.isNotEmpty()) {
-            val nb = b.dropLast(1)
-            _buffer.value = nb
-            edit(_cursor.value) { it.copy(raw = Times.parseDigits(nb)) }
-        } else {
-            edit(_cursor.value) { Attempt() }
-        }
+        if (b.isNotEmpty()) _buffer.value = b.dropLast(1)
+        else edit(_cursor.value) { Attempt() }
+    }
+
+    fun clearRow(i: Int) {
+        if (i == _cursor.value) _buffer.value = ""
+        edit(i) { Attempt() }
+        _cursor.value = i
     }
 
     /** Zatwierdza wpis i przechodzi do następnego pustego pola. */
     fun ok() {
-        _buffer.value = ""
+        commitBuffer()
         val att = _attempts.value
         val next = (1..att.size).map { (_cursor.value + it) % att.size }.firstOrNull { att[it].isEmpty }
         if (next != null) _cursor.value = next
         else if (att.all { !it.isEmpty }) screen.value = Screen.SUMMARY
     }
 
-    fun addPlus2(i: Int) = edit(i) { if (it.plus2 >= 8) it else it.copy(plus2 = it.plus2 + 1, dnf = false) }
+    fun addPlus2(i: Int) {
+        if (i == _cursor.value) commitBuffer()
+        edit(i) { if (it.plus2 >= 8) it else it.copy(plus2 = it.plus2 + 1, dnf = false) }
+    }
+
     fun resetPlus2(i: Int) = edit(i) { it.copy(plus2 = 0) }
 
     fun toggleDnf(i: Int) {
+        if (i == _cursor.value) commitBuffer()
         edit(i) { it.copy(dnf = !it.dnf) }
-        if (_cursor.value == i) _buffer.value = ""
     }
 
     fun clearRound() {

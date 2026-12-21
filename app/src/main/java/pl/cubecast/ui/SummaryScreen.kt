@@ -85,8 +85,8 @@ fun SummaryScreen(vm: CalcViewModel) {
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             val label = when {
-                newPb && mainIsSingle -> "NOWY PB SINGLE"
-                newPb -> "NOWY PB ŚREDNIEJ"
+                newPb && mainIsSingle -> "NOWY PR SINGLE"
+                newPb -> "NOWY PR ŚREDNIEJ"
                 mainIsSingle -> "NAJLEPSZE UŁOŻENIE"
                 customHit -> "CEL OSIĄGNIĘTY"
                 else -> if (ev.avgType == AvgType.MO3) "ŚREDNIA (Mo3)" else "ŚREDNIA (Ao5)"
@@ -96,7 +96,7 @@ fun SummaryScreen(vm: CalcViewModel) {
             if (pbBefore != null && mainValue != null && mainValue != DNF) {
                 val diff = mainValue - pbBefore
                 Text(
-                    "poprzedni rekord WCA: ${Times.format(pbBefore)} · " +
+                    "poprzedni PR WCA: ${Times.format(pbBefore)} · " +
                         (if (diff < 0) "lepiej o ${Times.format(-diff)}" else if (diff == 0) "tyle samo" else "gorzej o ${Times.format(diff)}"),
                     color = if (newPb) Color(0xFF9FE9C4) else C.Muted, fontSize = 13.sp, style = Num,
                 )
@@ -105,7 +105,7 @@ fun SummaryScreen(vm: CalcViewModel) {
             if (mainIsSingle && avg != null) {
                 Text("Średnia: ${Times.format(avg)}", color = C.Muted, fontSize = 13.sp, style = Num)
             } else if (newSingle) {
-                Text("Nowy PB single: ${Times.format(single)}", color = C.Green, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, style = Num)
+                Text("Nowy PR single: ${Times.format(single)}", color = C.Green, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, style = Num)
             }
         }
 
