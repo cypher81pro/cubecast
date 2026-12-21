@@ -1,0 +1,419 @@
+package pl.cubecast.ui
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import pl.cubecast.core.Attempt
+import pl.cubecast.core.Chance
+import pl.cubecast.core.EventDef
+import pl.cubecast.core.Events
+import pl.cubecast.core.Needed
+import pl.cubecast.core.RoundCalc
+import pl.cubecast.core.Times
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private val Rounded12 = RoundedCornerShape(12.dp)
+private val Rounded16 = RoundedCornerShape(16.dp)
+
+@Composable
+fun CalculatorScreen(vm: CalcViewModel) {
+    val comp by vm.selected.collectAsStateWithLifecycle()
+    val ev by vm.event.collectAsStateWithLifecycle()
+    val attempts by vm.attempts.collectAsStateWithLifecycle()
+    val cursor by vm.cursor.collectAsStateWithLifecycle()
+    val buffer by vm.buffer.collectAsStateWithLifecycle()
+    val round by vm.round.collectAsStateWithLifecycle()
+    val chance by vm.chance.collectAsStateWithLifecycle()
+    val useCustom by vm.useCustom.collectAsStateWithLifecycle()
+    val custom by vm.customTarget.collectAsStateWithLifecycle()
+    var menuOpen by remember { mutableStateOf(false) }
+    var targetDialog by remember { mutableStateOf(false) }
+    val person = comp?.person ?: return
+    val r = round ?: return
+
+    Column(
+        Modifier.fillMaxSize().background(C.Bg).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        // Zawodnik
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Avatar(person.name)
+            Column(Modifier.weight(1f)) {
+                Text(person.name, color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                val t = vm.lastRefresh(person.wcaId)
+                val when_ = if (t > 0) SimpleDateFormat("d.MM, HH:mm", Locale.forLanguageTag("pl")).format(Date(t)) else "-"
+                Text("${person.wcaId} · wyniki z $when_", color = C.Muted, fontSize = 12.sp)
+            }
+            Box(
+                Modifier.clip(Rounded12).background(C.Card2).border(1.dp, C.Border, Rounded12)
+                    .clickable { vm.screen.value = Screen.COMPETITORS }.padding(horizontal = 14.dp, vertical = 9.dp),
+            ) { Text("Zmień", color = C.Text, fontSize = 13.sp) }
+        }
+
+        // Konkurencja (menu rozwijane)
+        val pr = person.records[ev.id]
+        Row(
+            Modifier.fillMaxWidth().height(60.dp).clip(Rounded16).background(C.Card)
+                .border(if (menuOpen) 1.5.dp else 1.dp, if (menuOpen) C.Accent else C.Border, Rounded16)
+                .clickable { menuOpen = !menuOpen }.padding(start = 8.dp, end = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(Modifier.size(44.dp).clip(Rounded12).background(C.Accent), contentAlignment = Alignment.Center) {
+                EventIcon(ev.id, C.AccentInk, 26.dp)
+            }
+            Column(Modifier.weight(1f)) {
+                Text(ev.name, color = C.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    ev.formatLabel + (pr?.let { " · PB ${Times.format(it.single)} / ${Times.format(it.average)}" } ?: " · brak oficjalnego wyniku"),
+                    color = C.Muted, fontSize = 12.sp, style = Num,
+                )
+            }
+            Icon(if (menuOpen) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, null, tint = if (menuOpen) C.Accent else C.Muted)
+        }
+
+        if (menuOpen) {
+            EventMenu(vm, ev, Modifier.weight(1f)) { menuOpen = false }
+            return@Column
+        }
+
+        // Cel
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Cel:", color = C.Muted, fontSize = 13.sp)
+            TargetChip("Rekord WCA ${Times.format(r.pbAverage)}", selected = !useCustom || custom == null) { vm.setUseCustom(false) }
+            TargetChip(
+                if (custom != null) "Własny ${Times.format(custom)}" else "Własny cel",
+                selected = useCustom && custom != null,
+            ) { if (custom == null || (useCustom)) targetDialog = true else vm.setUseCustom(true) }
+            Spacer(Modifier.weight(1f))
+            Text(ev.formatLabel, color = C.Muted, fontSize = 13.sp)
+        }
+
+        // Ułożenia
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            attempts.forEachIndexed { i, a ->
+                AttemptRow(
+                    index = i, a = a, selected = i == cursor, buffer = if (i == cursor) buffer else "",
+                    newSingle = RoundCalc.isNewSingle(a.value, r.pbSingle),
+                    hint = if (i == cursor && a.isEmpty) hintFor(r.needed, r.pbSingle, ev) else null,
+                    onTap = { vm.tapRow(i) },
+                    onPlus2 = { vm.addPlus2(i) }, onPlus2Reset = { vm.resetPlus2(i) },
+                    onDnf = { vm.toggleDnf(i) },
+                )
+            }
+        }
+
+        StatsCard(ev, r, chance, vm.history.collectAsStateWithLifecycle().value?.hasData == true) { vm.screen.value = Screen.SUMMARY }
+
+        Spacer(Modifier.weight(1f))
+        Keypad(onDigit = vm::digit, onBack = vm::backspace, onOk = vm::ok)
+    }
+
+    if (targetDialog) {
+        TargetDialog(custom, onDismiss = { targetDialog = false }) { v ->
+            targetDialog = false
+            vm.setCustomTarget(v)
+        }
+    }
+}
+
+private fun hintFor(needed: Needed?, pbSingle: Int?, ev: EventDef): String? = when {
+    ev.singleRanked && pbSingle != null -> "PB single: poniżej ${Times.format(pbSingle)}"
+    needed is Needed.Below -> "PB średniej: poniżej ${Times.format(needed.below)}"
+    pbSingle != null -> "PB single: poniżej ${Times.format(pbSingle)}"
+    else -> null
+}
+
+@Composable
+private fun TargetChip(text: String, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.clip(RoundedCornerShape(10.dp)).background(if (selected) C.AccentBg else C.Card2)
+            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 7.dp),
+    ) {
+        Text(text, color = if (selected) C.Accent else C.Muted, fontSize = 13.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, style = Num)
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun AttemptRow(
+    index: Int, a: Attempt, selected: Boolean, buffer: String, newSingle: Boolean, hint: String?,
+    onTap: () -> Unit, onPlus2: () -> Unit, onPlus2Reset: () -> Unit, onDnf: () -> Unit,
+) {
+    val bg = if (newSingle) C.GreenBg else C.Card
+    val mod = Modifier.fillMaxWidth().height(46.dp)
+        .then(if (newSingle) Modifier.shadow(14.dp, Rounded12, ambientColor = C.Green, spotColor = C.Green) else Modifier)
+        .clip(Rounded12).background(bg)
+        .then(
+            when {
+                newSingle -> Modifier.border(1.dp, C.Green, Rounded12)
+                selected -> Modifier.border(1.5.dp, C.Accent, Rounded12)
+                else -> Modifier
+            },
+        )
+        .clickable(onClick = onTap)
+        .padding(start = 14.dp, end = 8.dp)
+    Row(mod, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("${index + 1}", color = if (newSingle) C.Green else if (selected) C.Accent else C.Faint, fontSize = 12.sp, modifier = Modifier.width(16.dp))
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            when {
+                a.dnf -> {
+                    Text("DNF", color = C.Red, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    a.raw?.let { Text("  (${Times.format(it)})", color = C.Muted, fontSize = 13.sp, style = Num) }
+                }
+                a.raw != null -> {
+                    val col = if (newSingle) C.Green else C.Text
+                    Text(Times.format(a.value), color = col, fontSize = 22.sp, fontWeight = FontWeight.Bold, style = Num)
+                    if (a.plus2 > 0) {
+                        Text("  (${Times.format(a.raw)} +${2 * a.plus2})", color = C.Orange, fontSize = 13.sp, style = Num)
+                    } else if (newSingle) {
+                        Text("  NOWY PB SINGLE", color = C.Green, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                selected && buffer.isNotEmpty() ->
+                    Text("$buffer?", color = C.Red, fontSize = 18.sp, style = Num)
+                selected -> {
+                    Box(Modifier.width(2.dp).height(20.dp).background(C.Accent))
+                    Text("  " + (hint ?: "wpisz czas"), color = C.Muted, fontSize = 14.sp, maxLines = 1)
+                }
+                else -> Text("—", color = C.Faint, fontSize = 18.sp)
+            }
+        }
+        SmallButton(
+            if (a.plus2 > 0) "+2 ×${a.plus2}" else "+2",
+            active = a.plus2 > 0, activeColor = C.Orange, activeBg = C.OrangeBg, green = newSingle,
+            onClick = onPlus2, onLongClick = onPlus2Reset,
+        )
+        SmallButton("DNF", active = a.dnf, activeColor = C.Red, activeBg = Color(0xFF3A1A1A), green = newSingle, onClick = onDnf)
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SmallButton(
+    text: String, active: Boolean, activeColor: Color, activeBg: Color, green: Boolean,
+    onClick: () -> Unit, onLongClick: (() -> Unit)? = null,
+) {
+    Box(
+        Modifier.height(34.dp).clip(RoundedCornerShape(9.dp))
+            .background(if (active) activeBg else if (green) C.GreenChip else C.Chip)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(horizontal = 11.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, color = if (active) activeColor else if (green) Color(0xFF9FE9C4) else C.Muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun StatsCard(ev: EventDef, r: RoundView, chance: Chance?, hasHistory: Boolean, onSummary: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(C.Card).padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row {
+            Stat(if (r.complete) "Średnia" else "Średnia teraz", Times.format(r.current), C.Text, Modifier.weight(1f))
+            Stat("BPA", Times.format(r.bpa), C.Green, Modifier.weight(1f))
+            Stat("WPA", Times.format(r.wpa), C.Red, Modifier.weight(1f))
+        }
+        val line = when (val n = r.needed) {
+            null -> if (r.target == null) "Brak oficjalnej średniej – ustaw własny cel" else null
+            Needed.Guaranteed -> "Rekord średniej już pewny!"
+            Needed.Impossible -> "Rekord średniej poza zasięgiem w tej rundzie"
+            is Needed.Below -> if (n.remaining == 1) "Na rekord: w ostatnim ułożeniu poniżej ${Times.format(n.below)}"
+            else "Na rekord: średnio poniżej ${Times.format(n.below)} w ${n.remaining} ułożeniach"
+        }
+        if (line != null && !r.complete) {
+            Text(line, color = when (r.needed) {
+                Needed.Guaranteed -> C.Green
+                Needed.Impossible -> C.Muted
+                else -> C.Accent
+            }, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, style = Num)
+        }
+        if (r.complete) {
+            Box(
+                Modifier.fillMaxWidth().height(44.dp).clip(Rounded12).background(C.Accent).clickable(onClick = onSummary),
+                contentAlignment = Alignment.Center,
+            ) { Text("Podsumowanie rundy", color = C.AccentInk, fontWeight = FontWeight.Bold) }
+            return@Column
+        }
+        when {
+            chance != null -> {
+                val p = if (ev.singleRanked) chance.pbSingle else chance.pbAverage ?: chance.pbSingle
+                val label = if (ev.singleRanked || chance.pbAverage == null) "Szansa na PB single" else "Szansa na PB średniej"
+                if (p != null) {
+                    Row {
+                        Text(label, color = C.Text, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        Text(pct(p), color = C.Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(C.Track)) {
+                        Box(Modifier.fillMaxWidth(p.toFloat().coerceIn(0.01f, 1f)).height(8.dp).clip(RoundedCornerShape(4.dp)).background(C.Accent))
+                    }
+                }
+                val extra = listOfNotNull(
+                    chance.expectedAverage?.let { "Prognoza średniej: ok. ${Times.format(it)}" },
+                    if (!ev.singleRanked && chance.pbAverage != null && chance.pbSingle != null && r.pbSingle != null)
+                        "szansa na PB single ${pct(chance.pbSingle!!)}" else null,
+                ).joinToString(" · ")
+                if (extra.isNotEmpty()) Text(extra, color = C.Muted2, fontSize = 11.sp, style = Num)
+                chance.note?.let { Text(it, color = C.Muted2, fontSize = 11.sp) }
+            }
+            !hasHistory -> Text("Za mało ułożeń z zawodów, żeby policzyć szansę na rekord", color = C.Muted2, fontSize = 11.sp)
+        }
+    }
+}
+
+@Composable
+private fun Stat(label: String, value: String, color: Color, modifier: Modifier) {
+    Column(modifier) {
+        Text(label, color = C.Muted, fontSize = 11.sp)
+        Text(value, color = color, fontSize = 24.sp, fontWeight = FontWeight.Bold, style = Num)
+    }
+}
+
+@Composable
+private fun Keypad(onDigit: (Char) -> Unit, onBack: () -> Unit, onOk: () -> Unit) {
+    val keys = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "⌫", "0", "OK")
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        keys.chunked(3).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                row.forEach { k ->
+                    val ok = k == "OK"
+                    Box(
+                        Modifier.weight(1f).height(52.dp).clip(Rounded12).background(if (ok) C.Accent else C.Card2)
+                            .clickable {
+                                when (k) {
+                                    "OK" -> onOk()
+                                    "⌫" -> onBack()
+                                    else -> onDigit(k[0])
+                                }
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(k, color = if (ok) C.AccentInk else if (k == "⌫") C.Muted else C.Text,
+                            fontSize = if (ok) 16.sp else 22.sp, fontWeight = if (ok) FontWeight.Bold else FontWeight.Normal)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Menu konkurencji: najpierw te, w których zawodnik startował (wg liczby rund), potem pozostałe. */
+@Composable
+private fun EventMenu(vm: CalcViewModel, current: EventDef, modifier: Modifier, onClose: () -> Unit) {
+    val comp by vm.selected.collectAsStateWithLifecycle()
+    val person = comp?.person
+    val roundsCount = comp?.results?.groupingBy { it.eventId }?.eachCount() ?: emptyMap()
+    val done = Events.all.filter { person?.records?.containsKey(it.id) == true }
+        .sortedByDescending { roundsCount[it.id] ?: 0 }
+    val rest = Events.all.filter { it !in done }
+    LazyColumn(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color(0xFF151A23))
+            .border(1.dp, C.Border, RoundedCornerShape(18.dp)).padding(8.dp),
+    ) {
+        if (done.isNotEmpty()) item { MenuHeader("STARTOWAŁ · WG LICZBY RUND") }
+        items(done) { e ->
+            val pr = person?.records?.get(e.id)
+            MenuRow(e, e.id == current.id, "${Times.format(pr?.single)} / ${Times.format(pr?.average)}") { vm.selectEvent(e.id); onClose() }
+        }
+        if (rest.isNotEmpty()) item { MenuHeader("POZOSTAŁE") }
+        items(rest) { e -> MenuRow(e, e.id == current.id, null) { vm.selectEvent(e.id); onClose() } }
+    }
+}
+
+@Composable
+private fun MenuHeader(t: String) {
+    Text(t, color = Color(0xFF7E8898), fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(start = 10.dp, top = 8.dp, bottom = 4.dp))
+}
+
+@Composable
+private fun MenuRow(e: EventDef, selected: Boolean, pb: String?, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().height(42.dp).clip(RoundedCornerShape(10.dp))
+            .background(if (selected) C.AccentBg else Color.Transparent).clickable(onClick = onClick).padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        EventIcon(e.id, if (selected) C.Accent else C.Muted, 20.dp)
+        Text(e.name, color = if (selected) C.Accent else C.Text, fontSize = 15.sp,
+            fontWeight = if (pb != null) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.weight(1f), maxLines = 1)
+        if (e.id == "fto") {
+            Text("NOWA", color = Color(0xFFFFC24D), fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(C.OrangeBg).padding(horizontal = 6.dp, vertical = 2.dp))
+        }
+        Text(e.formatLabel, color = Color(0xFF7E8898), fontSize = 11.sp)
+        if (pb != null) Text(pb, color = Color(0xFFB8C1CD), fontSize = 13.sp, style = Num, maxLines = 1)
+    }
+}
+
+/** Własny cel średniej – wpisywany tak samo, samymi cyframi. */
+@Composable
+private fun TargetDialog(current: Int?, onDismiss: () -> Unit, onSave: (Int?) -> Unit) {
+    var digits by remember { mutableStateOf("") }
+    val v = Times.parseDigits(digits)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = C.Card,
+        title = { Text("Własny cel średniej", color = C.Text) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    if (digits.isEmpty()) (current?.let { "Teraz: ${Times.format(it)}" } ?: "Wpisz cyframi, np. 920 = 9.20")
+                    else (v?.let { Times.format(it) } ?: "$digits?"),
+                    color = if (digits.isNotEmpty() && v == null) C.Red else C.Accent, fontSize = 32.sp, fontWeight = FontWeight.Bold, style = Num,
+                )
+                Keypad(
+                    onDigit = { d -> if (digits.length < 7) digits = (digits + d).trimStart('0') },
+                    onBack = { digits = digits.dropLast(1) },
+                    onOk = { if (v != null) onSave(v) },
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(null) }) { Text("Usuń cel", color = C.Muted) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Anuluj", color = C.Muted) } },
+    )
+}
